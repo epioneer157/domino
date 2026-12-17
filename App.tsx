@@ -11,6 +11,7 @@ type Balance = {
   packs: number[];
   revision: number;
   cloudGame?: string;
+  generation: number;
 };
 type Session = {
   html: string;
@@ -24,6 +25,7 @@ type StoreRequest = {
   amount?: number;
   game?: string;
   bootstrap?: boolean;
+  generation: number;
 };
 const store = NativeModules.DominoWordsStore;
 
@@ -33,6 +35,28 @@ export default function App() {
   const [session, setSession] = useState<Session>();
   const [error, setError] = useState(false);
   const [launch, setLaunch] = useState(0);
+  const generation = useRef(-1);
+  const viewGeneration = useRef(0);
+
+  // A restore replaces the WebView, cancelling stale gestures and messages. Native
+  // generation checks also reject already-queued writes from the old board.
+  function installSession(value: Session) {
+    generation.current = value.balance.generation;
+    viewGeneration.current++;
+    setSession(value);
+    setLaunch(current => current + 1);
+  }
+
+  function receiveBalance(value: Balance) {
+    if (value.generation > generation.current && generation.current >= 0) {
+      generation.current = value.generation;
+      store.session().then((fresh: Session) => {
+        if (fresh.balance.generation >= generation.current) installSession(fresh);
+      }).catch(() => setError(true));
+    } else if (value.generation === generation.current) {
+      send({balance: value});
+    }
+  }
 
   function send(message: object) {
     web.current?.injectJavaScript(
@@ -43,15 +67,15 @@ export default function App() {
   useEffect(() => {
     let active = true;
     const balance = new NativeEventEmitter(store).addListener(
-      'DominoWordsBalance', value => send({balance: value}),
+      'DominoWordsBalance', value => receiveBalance(value),
     );
     const foreground = AppState.addEventListener('change', state => {
       if (state === 'active') {
-        store.refresh().then((value: Balance) => send({balance: value})).catch(() => {});
+        store.refresh().then((value: Balance) => receiveBalance(value)).catch(() => {});
       }
     });
     store.session().then((value: Session) => {
-      if (active) setSession(value);
+      if (active) installSession(value);
     }).catch(() => {
       if (active) setError(true);
     });
@@ -69,6 +93,11 @@ export default function App() {
     } catch {
       return;
     }
+    if (request.generation !== generation.current) return;
+    const originatingView = viewGeneration.current;
+    const reply = (message: object) => {
+      if (originatingView === viewGeneration.current && request.generation === generation.current) send(message);
+    };
     function write<T>(operation: () => Promise<T>): Promise<T> {
       const pending = writes.current.then(operation);
       writes.current = pending.catch(() => {});
@@ -78,20 +107,20 @@ export default function App() {
     try {
       switch (request.action) {
         case 'products':
-          send({id: request.id, products: await store.products()});
+          reply({id: request.id, products: await store.products()});
           break;
         case 'purchase':
-          send({id: request.id, ...await store.purchase(request.product)});
+          reply({id: request.id, ...await store.purchase(request.product)});
           break;
         case 'spend':
-          send({id: request.id, balance: await write<Balance>(() => store.spend(request.amount, request.game))});
+          reply({id: request.id, balance: await write<Balance>(() => store.spend(request.amount, request.game, request.generation))});
           break;
         case 'save':
-          await write(() => store.save(request.game, request.bootstrap === true));
+          await write(() => store.save(request.game, request.bootstrap === true, request.generation));
           break;
       }
     } catch {
-      send({id: request.id, error: request.action,
+      reply({id: request.id, error: request.action,
         message: 'Couldn’t complete that action. Please try again.'});
     }
   }
@@ -106,12 +135,11 @@ export default function App() {
           source={{html: session.html.replace("<head>", "<head><script>window.dominoWordsSession=" + JSON.stringify({game: session.game, balance: session.balance}).replace(/</g,"\\u003c") + ";<\/script>")}}
           onMessage={receive}
           onLoadEnd={() => {
-            store.refresh().then((value: Balance) => send({balance: value})).catch(() => {});
+            store.refresh().then((value: Balance) => receiveBalance(value)).catch(() => {});
           }}
           onContentProcessDidTerminate={() => {
             writes.current.then(() => store.session()).then((value: Session) => {
-              setSession(value);
-              setLaunch(current => current + 1);
+              installSession(value);
             }).catch(() => {
               setSession(undefined);
               setError(true);

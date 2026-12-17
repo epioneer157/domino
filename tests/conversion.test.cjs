@@ -37,7 +37,13 @@ test('cloud backup uses local atomic saves, restores new snapshots and protects 
  const swift=fs.readFileSync('ios/DominoWords/DominoWordsStore.swift','utf8');
  const entitlements=fs.readFileSync('ios/DominoWords/DominoWords.entitlements','utf8');
  assert.match(swift,/NSUbiquitousKeyValueStore.default/);
- assert.match(swift,/stamp > localStamp, !changedThisSession/);
+ assert.match(swift,/stagingKey \?\? cloudKey/);
+ assert.match(swift,/record.pendingID = UUID\(\).uuidString/);
+ assert.match(swift,/func validateGeneration/);
+ assert.match(swift,/record.pendingCredits/);
+ assert.match(swift,/record.pendingSpendIDs/);
+ assert.match(game,/generation:nativeSession.balance.generation/);
+ assert.match(fs.readFileSync('App.tsx','utf8'),/installSession\(fresh\)/);
  assert.match(swift,/try data.write\(to: url, options: .atomic\)/);
  assert.match(game,/bootstrap:bootstrapping/);
  assert.match(entitlements,/com.apple.developer.ubiquity-kvstore-identifier/);

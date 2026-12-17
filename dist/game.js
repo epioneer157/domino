@@ -27,9 +27,9 @@ const HINT_BALANCE_KEY="dominoWordsHintBalanceV1";
 const nativeSession=window.dominoWordsSession;
 let nativeRevision=-1, nativeRequestId=0, nativePending=new Map(), nativeBusy=false, nativeSpending=false;
 const nativeAvailable=!!nativeSession;
-function nativeCall(action,extra={}){return new Promise((resolve,reject)=>{const id=++nativeRequestId;nativePending.set(id,{resolve,reject});window.ReactNativeWebView.postMessage(JSON.stringify({id,action,...extra}));});}
+function nativeCall(action,extra={}){return new Promise((resolve,reject)=>{const id=++nativeRequestId;nativePending.set(id,{resolve,reject});window.ReactNativeWebView.postMessage(JSON.stringify({id,action,generation:nativeSession.balance.generation,...extra}));});}
 function applyNativeBalance(b){if(!b||(!b.cloudGame&&b.revision<nativeRevision))return;nativeRevision=b.revision;hintBalance=b.free+b.paid;updateBalance();}
-window.receiveNative=function(msg){if(msg.balance){applyNativeBalance(msg.balance);if(msg.balance.cloudGame)restoreCloudGame(msg.balance.cloudGame);}const q=nativePending.get(msg.id);if(q){nativePending.delete(msg.id);msg.error?q.reject(Error(msg.message)):q.resolve(msg);}};
+window.receiveNative=function(msg){if(msg.balance){applyNativeBalance(msg.balance);}const q=nativePending.get(msg.id);if(q){nativePending.delete(msg.id);msg.error?q.reject(Error(msg.message)):q.resolve(msg);}};
 function setNativeBusy(b){nativeBusy=b;document.body.style.pointerEvents=b?"none":"";}
 let hintBalance=nativeAvailable?nativeSession.balance.free+nativeSession.balance.paid:5;
 if(nativeAvailable)nativeRevision=nativeSession.balance.revision;
@@ -202,7 +202,7 @@ function replacementGrid(slot,boards,discarded){
  const fresh=valid.filter(g=>!discarded.includes(g.id)),choices=fresh.length?fresh:valid;
  return choices.length?choices[Math.floor(Math.random()*choices.length)].id:null;
 }
-let campaign,bootstrapping=true,hasLocalEdits=false,appliedCloudGame=nativeSession?.game;
+let campaign,bootstrapping=true;
 try{campaign=JSON.parse((nativeAvailable?nativeSession.game:localStorage.getItem(CAMPAIGN_KEY))||"null")}catch(e){}
 if(!validCampaign(campaign)){
  const old=validProgress(campaign)?campaign:null;
@@ -213,16 +213,7 @@ if(!Array.isArray(campaign.discarded))campaign.discarded=[];
 if(!Number.isSafeInteger(campaign.priorSolved)||campaign.priorSolved<0)campaign.priorSolved=0;
 if(!campaign.activeBoards||typeof campaign.activeBoards!=="object"||Array.isArray(campaign.activeBoards))campaign.activeBoards={};
 if(campaign.active&&!campaign.activeBoards[campaign.active.level])campaign.activeBoards[campaign.active.level]=campaign.active;
-function saveCampaign(){if(nativeAvailable){if(!nativeSpending){if(!bootstrapping)hasLocalEdits=true;window.ReactNativeWebView.postMessage(JSON.stringify({action:"save",game:JSON.stringify(campaign),bootstrap:bootstrapping}));}return}try{localStorage.setItem(CAMPAIGN_KEY,JSON.stringify(campaign))}catch(e){}}
-function restoreCloudGame(raw){
- if(hasLocalEdits||nativeBusy||drag||appliedCloudGame===raw)return;
- let incoming;try{incoming=JSON.parse(raw)}catch(e){return}
- if(!validCampaign(incoming)||!incoming.activeBoards)return;
- appliedCloudGame=raw;campaign=incoming;bootstrapping=true;
- if(nextUnfinishedLevel()===-1)campaign=newCampaign([...campaign.boards,...campaign.discarded],lifetimeSolved());
- loadLevel(Math.max(0,nextUnfinishedLevel()));bootstrapping=false;
- message("Your saved game was restored from iCloud.","success");
-}
+function saveCampaign(){if(nativeAvailable){if(!nativeSpending){window.ReactNativeWebView.postMessage(JSON.stringify({action:"save",game:JSON.stringify(campaign),bootstrap:bootstrapping,generation:nativeSession.balance.generation}));}return}try{localStorage.setItem(CAMPAIGN_KEY,JSON.stringify(campaign))}catch(e){}}
 function confirmStartOver(){
  if(nativeBusy||winTimer!==null)return;
  showModal('<h2 id="modal-title">Start over?</h2><p class="restart-warning">This cannot be undone.</p><p>All solved boards, levels and your current puzzle will be erased from this device and your iCloud save. Your remaining hints will stay.</p><label for="restart-confirm">Type <strong>restart</strong> to confirm.</label><input id="restart-confirm" class="restart-input" type="text" autocapitalize="none" autocomplete="off" spellcheck="false"><button class="primary restart-danger" id="restart-go" disabled>Start Over</button><button class="secondary" id="restart-cancel">Cancel</button>');
@@ -482,3 +473,4 @@ $("modal").onclick=e=>{if(e.target===$("modal"))closeModal()};document.addEventL
 if(nextUnfinishedLevel()===-1)campaign=newCampaign([...campaign.boards,...campaign.discarded],lifetimeSolved());
 loadLevel(Math.max(0,nextUnfinishedLevel()));
 bootstrapping=false;
+if(nativeSession?.balance.cloudGame)message("Your saved game was restored from iCloud.","success");
