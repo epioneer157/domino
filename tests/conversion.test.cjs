@@ -26,3 +26,19 @@ test('native game fills the viewport while web controls respect safe areas',()=>
  for(const edge of ['top','bottom','left','right'])assert.ok(html.includes('padding-'+edge+':env(safe-area-inset-'+edge+',0px)'));
  assert.match(html,/\.dialogback:not\(\.sheetback\).*safe-area-inset-top/);
 });
+
+test('start over requires exact confirmation and preserves the hint ledger',()=>{
+ assert.match(html,/id="start-over">Start Over<\/button>/);
+ assert.doesNotMatch(html,/class="tip"/);
+ assert.match(game,/go.disabled=input.value!=="restart"/);
+ assert.match(game,/if\(input.value!=="restart"\)return;campaign=newCampaign\(\);loadLevel\(0\)/);
+});
+test('cloud backup uses local atomic saves, restores new snapshots and protects pristine launches',()=>{
+ const swift=fs.readFileSync('ios/DominoWords/DominoWordsStore.swift','utf8');
+ const entitlements=fs.readFileSync('ios/DominoWords/DominoWords.entitlements','utf8');
+ assert.match(swift,/NSUbiquitousKeyValueStore.default/);
+ assert.match(swift,/stamp > localStamp, !changedThisSession/);
+ assert.match(swift,/try data.write\(to: url, options: .atomic\)/);
+ assert.match(game,/bootstrap:bootstrapping/);
+ assert.match(entitlements,/com.apple.developer.ubiquity-kvstore-identifier/);
+});

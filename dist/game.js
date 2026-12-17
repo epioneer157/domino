@@ -28,8 +28,8 @@ const nativeSession=window.dominoWordsSession;
 let nativeRevision=-1, nativeRequestId=0, nativePending=new Map(), nativeBusy=false, nativeSpending=false;
 const nativeAvailable=!!nativeSession;
 function nativeCall(action,extra={}){return new Promise((resolve,reject)=>{const id=++nativeRequestId;nativePending.set(id,{resolve,reject});window.ReactNativeWebView.postMessage(JSON.stringify({id,action,...extra}));});}
-function applyNativeBalance(b){if(!b||b.revision<nativeRevision)return;nativeRevision=b.revision;hintBalance=b.free+b.paid;updateBalance();}
-window.receiveNative=function(msg){if(msg.balance)applyNativeBalance(msg.balance);const q=nativePending.get(msg.id);if(q){nativePending.delete(msg.id);msg.error?q.reject(Error(msg.message)):q.resolve(msg);}};
+function applyNativeBalance(b){if(!b||(!b.cloudGame&&b.revision<nativeRevision))return;nativeRevision=b.revision;hintBalance=b.free+b.paid;updateBalance();}
+window.receiveNative=function(msg){if(msg.balance){applyNativeBalance(msg.balance);if(msg.balance.cloudGame)restoreCloudGame(msg.balance.cloudGame);}const q=nativePending.get(msg.id);if(q){nativePending.delete(msg.id);msg.error?q.reject(Error(msg.message)):q.resolve(msg);}};
 function setNativeBusy(b){nativeBusy=b;document.body.style.pointerEvents=b?"none":"";}
 let hintBalance=nativeAvailable?nativeSession.balance.free+nativeSession.balance.paid:5;
 if(nativeAvailable)nativeRevision=nativeSession.balance.revision;
@@ -202,7 +202,7 @@ function replacementGrid(slot,boards,discarded){
  const fresh=valid.filter(g=>!discarded.includes(g.id)),choices=fresh.length?fresh:valid;
  return choices.length?choices[Math.floor(Math.random()*choices.length)].id:null;
 }
-let campaign;
+let campaign,bootstrapping=true,hasLocalEdits=false,appliedCloudGame=nativeSession?.game;
 try{campaign=JSON.parse((nativeAvailable?nativeSession.game:localStorage.getItem(CAMPAIGN_KEY))||"null")}catch(e){}
 if(!validCampaign(campaign)){
  const old=validProgress(campaign)?campaign:null;
@@ -213,7 +213,25 @@ if(!Array.isArray(campaign.discarded))campaign.discarded=[];
 if(!Number.isSafeInteger(campaign.priorSolved)||campaign.priorSolved<0)campaign.priorSolved=0;
 if(!campaign.activeBoards||typeof campaign.activeBoards!=="object"||Array.isArray(campaign.activeBoards))campaign.activeBoards={};
 if(campaign.active&&!campaign.activeBoards[campaign.active.level])campaign.activeBoards[campaign.active.level]=campaign.active;
-function saveCampaign(){if(nativeAvailable){if(!nativeSpending)window.ReactNativeWebView.postMessage(JSON.stringify({action:"save",game:JSON.stringify(campaign)}));return}try{localStorage.setItem(CAMPAIGN_KEY,JSON.stringify(campaign))}catch(e){}}
+function saveCampaign(){if(nativeAvailable){if(!nativeSpending){if(!bootstrapping)hasLocalEdits=true;window.ReactNativeWebView.postMessage(JSON.stringify({action:"save",game:JSON.stringify(campaign),bootstrap:bootstrapping}));}return}try{localStorage.setItem(CAMPAIGN_KEY,JSON.stringify(campaign))}catch(e){}}
+function restoreCloudGame(raw){
+ if(hasLocalEdits||nativeBusy||drag||appliedCloudGame===raw)return;
+ let incoming;try{incoming=JSON.parse(raw)}catch(e){return}
+ if(!validCampaign(incoming)||!incoming.activeBoards)return;
+ appliedCloudGame=raw;campaign=incoming;bootstrapping=true;
+ if(nextUnfinishedLevel()===-1)campaign=newCampaign([...campaign.boards,...campaign.discarded],lifetimeSolved());
+ loadLevel(Math.max(0,nextUnfinishedLevel()));bootstrapping=false;
+ message("Your saved game was restored from iCloud.","success");
+}
+function confirmStartOver(){
+ if(nativeBusy||winTimer!==null)return;
+ showModal('<h2 id="modal-title">Start over?</h2><p class="restart-warning">This cannot be undone.</p><p>All solved boards, levels and your current puzzle will be erased from this device and your iCloud save. Your remaining hints will stay.</p><label for="restart-confirm">Type <strong>restart</strong> to confirm.</label><input id="restart-confirm" class="restart-input" type="text" autocapitalize="none" autocomplete="off" spellcheck="false"><button class="primary restart-danger" id="restart-go" disabled>Start Over</button><button class="secondary" id="restart-cancel">Cancel</button>');
+ const input=$("restart-confirm"),go=$("restart-go");
+ input.addEventListener("input",()=>{go.disabled=input.value!=="restart"});
+ go.onclick=()=>{if(input.value!=="restart")return;campaign=newCampaign();loadLevel(0);message("A new game has started.")};
+ $("restart-cancel").onclick=closeModal;
+ input.focus();
+}
 function totalSolved(){return campaign.progress.reduce((sum,n)=>sum+n,0)}
 function lifetimeSolved(){return campaign.priorSolved+totalSolved()}
 function drawPuzzle(id){
@@ -459,7 +477,8 @@ function openHintShop(){
 function closeModal(){$("modal").hidden=true;$("modal").classList.remove("sheetback");$("dialog").classList.remove("shop-sheet")}
 function finish(){if(won)return;won=true;winCelebrationStart=performance.now();wordCelebrations.clear();closeModal();if(!replaying&&campaign.progress[level]===boardIndex){campaign.progress[level]++;campaign.active=null;delete campaign.activeBoards[level];saveCampaign()}render();startFireworks();message("Every word is correct!","success");winTimer=setTimeout(()=>{winTimer=null;clearFireworks();winCelebrationStart=null;if(!won)return;render();showModal('<div class="winicon">✦</div><h2 id="modal-title">'+(totalSolved()===TOTAL_BOARDS&&!replaying?'100 boards solved!':!replaying&&campaign.progress[level]===BOARDS_PER_LEVEL?'Level '+(level+1)+' complete!':'Beautifully connected!')+'</h2><p>Level '+(level+1)+' · Board '+(boardIndex+1)+' of '+BOARDS_PER_LEVEL+' solved. '+totalSolved()+' of '+TOTAL_BOARDS+' boards complete.</p><div class="toaststat"><span>Moves <strong>'+moves+'</strong></span><span>Hints <strong>'+hints+'</strong></span></div><button class="primary" id="next">'+nextLabel()+'</button><button class="secondary" id="stay">View board</button>');$("next").onclick=advanceBoard;$("stay").onclick=closeModal},WIN_CELEBRATION_MS)}
 $("hintbalance").onclick=openHintShop;
-$("undo").onclick=undo;$("hint").onclick=hint;$("reset").onclick=newPuzzle;$("help").onclick=()=>{if(winTimer!==null)return;showModal('<h2 id="modal-title">How to play</h2><p>Build a crossword with two-letter dominoes.</p><ol><li>Read the across and down clues.</li><li>Drag a domino onto the board. You can also tap a domino, then tap its starting square.</li><li>Tap the domino itself to rotate it in its holder or on the board. A crowded domino can flip 180° when a quarter-turn won’t fit.</li><li>Drag a placed domino to move it or return it to the rack. Starter pieces marked with a dot are fixed.</li><li>Use every domino and match all across and down clues to win. Levels 1–5 have 4×4 boards, and 6–10 have 5×5 boards. Every board starts with one fixed domino; 5×5 boards also have one fixed single letter; the vocabulary and overall estimated challenge increase as you advance. Complete ten boards per level to advance; your solved boards are remembered. Tap the new puzzle button for a different board at your current difficulty.</li></ol><button class="primary" id="gotit">Let’s play</button>');$("gotit").onclick=closeModal};
+$("start-over").onclick=confirmStartOver;$("undo").onclick=undo;$("hint").onclick=hint;$("reset").onclick=newPuzzle;$("help").onclick=()=>{if(winTimer!==null)return;showModal('<h2 id="modal-title">How to play</h2><p>Build a crossword with two-letter dominoes.</p><ol><li>Read the across and down clues.</li><li>Drag a domino onto the board. You can also tap a domino, then tap its starting square.</li><li>Tap the domino itself to rotate it in its holder or on the board. A crowded domino can flip 180° when a quarter-turn won’t fit.</li><li>Drag a placed domino to move it or return it to the rack. Starter pieces marked with a dot are fixed.</li><li>Use every domino and match all across and down clues to win. Levels 1–5 have 4×4 boards, and 6–10 have 5×5 boards. Every board starts with one fixed domino; 5×5 boards also have one fixed single letter; the vocabulary and overall estimated challenge increase as you advance. Complete ten boards per level to advance; your solved boards are remembered. Tap the new puzzle button for a different board at your current difficulty.</li></ol><button class="primary" id="gotit">Let’s play</button>');$("gotit").onclick=closeModal};
 $("modal").onclick=e=>{if(e.target===$("modal"))closeModal()};document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal();if(e.key.toLowerCase()==="r"&&$("modal").hidden)rotate()});
 if(nextUnfinishedLevel()===-1)campaign=newCampaign([...campaign.boards,...campaign.discarded],lifetimeSolved());
 loadLevel(Math.max(0,nextUnfinishedLevel()));
+bootstrapping=false;

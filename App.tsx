@@ -10,6 +10,7 @@ type Balance = {
   paid: number;
   packs: number[];
   revision: number;
+  cloudGame?: string;
 };
 type Session = {
   html: string;
@@ -22,6 +23,7 @@ type StoreRequest = {
   product?: string;
   amount?: number;
   game?: string;
+  bootstrap?: boolean;
 };
 const store = NativeModules.DominoWordsStore;
 
@@ -85,7 +87,7 @@ export default function App() {
           send({id: request.id, balance: await write<Balance>(() => store.spend(request.amount, request.game))});
           break;
         case 'save':
-          await write(() => store.save(request.game));
+          await write(() => store.save(request.game, request.bootstrap === true));
           break;
       }
     } catch {

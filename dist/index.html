@@ -156,6 +156,7 @@ body{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
 .dialogback:not(.sheetback){padding: max(20px,env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) max(20px,env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px))}
 .dialogback:not(.sheetback) .dialog{max-height:calc(100dvh - max(20px,env(safe-area-inset-top,0px)) - max(20px,env(safe-area-inset-bottom,0px)));overflow:auto}
 .shop-sheet{max-height:calc(100dvh - max(20px,env(safe-area-inset-top,0px)))}
+.start-over{grid-column:1/-1;justify-self:end;width:auto;min-height:38px;padding:0 14px;font-size:14px;font-weight:600}.restart-input{width:100%;background:#211b35;color:var(--ink);border:1px solid #8c76aa;border-radius:10px;padding:12px;font:inherit;margin:8px 0 14px}.restart-danger{background:#c64c63!important;color:#fff!important}.restart-danger:disabled{opacity:.4;cursor:not-allowed}.restart-warning{color:#f2a6b2;font-weight:bold}
 </style>
 </head><body>
 <header><div class="brand"><div class="logo" aria-hidden="true"><span>D</span><span>W</span></div><h1>Domino Words</h1></div><div class="head-actions"><button class="iconbtn" id="help" aria-label="How to play">?</button><button class="iconbtn" id="reset" aria-label="New puzzle" title="New puzzle">↺</button></div></header>
@@ -169,7 +170,7 @@ body{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
 <div class="rack"><div class="rackhead"><strong>Your dominoes</strong><span id="rackcount"></span></div><div class="racktiles" id="rack"></div></div>
 <div class="controls"><button class="action" id="undo"><span class="symbol">↶</span>Undo</button><button class="action hintbtn" id="hint"><span class="symbol">✧</span>Hint</button></div>
 </section>
-<aside class="side"><section class="clues"><div class="clue-heading"><h3>Across</h3><small>4 letters</small></div><div id="across"></div></section><section class="clues"><div class="clue-heading"><h3>Down</h3><small>4 letters</small></div><div id="down"></div></section><div class="tip">Tap any row or column label to see its clue. Drag pieces onto the board or back to the rack. Starter dominoes marked with a dot are fixed.</div></aside>
+<aside class="side"><section class="clues"><div class="clue-heading"><h3>Across</h3><small>4 letters</small></div><div id="across"></div></section><section class="clues"><div class="clue-heading"><h3>Down</h3><small>4 letters</small></div><div id="down"></div></section><button class="iconbtn start-over" id="start-over">Start Over</button></aside>
 </div>
 </main>
 <div class="dialogback" id="modal" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title" id="dialog"></div></div>

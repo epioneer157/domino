@@ -11,6 +11,7 @@ final class HintLedger {
     var delivered: Set<String> = []
     var revision = 0
     var game: String?
+    var updatedAt: Double?
   }
 
   static let productIDs = [
@@ -22,27 +23,89 @@ final class HintLedger {
 
   private let url: URL
   private(set) var record: Record
+  private let cloud = NSUbiquitousKeyValueStore.default
+  private let cloudKey = "dominoWords.save.v1"
+  private var changedThisSession = false
+  private var restoredGame: String?
 
   init(folder: URL) throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     url = folder.appendingPathComponent("state.json")
     do {
       record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: url))
+      if record.updatedAt == nil {
+        let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        record.updatedAt = modified?.timeIntervalSince1970 ?? Date().timeIntervalSince1970
+        try JSONEncoder().encode(record).write(to: url, options: .atomic)
+      }
     } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
       record = Record()
     }
   }
 
   var balance: [String: Any] {
-    ["free": record.free, "paid": record.paid,
-     "packs": record.packs, "revision": record.revision]
+    var result: [String: Any] = ["free": record.free, "paid": record.paid,
+      "packs": record.packs, "revision": record.revision]
+    result["cloudGame"] = restoredGame
+    return result
   }
 
-  func save(game: String) throws {
+  // A pristine install must not upload its randomly generated starting board
+  // before iCloud has had a chance to return the previous campaign.
+  func syncCloud() {
+    cloud.synchronize()
+    receiveCloud()
+    // Also back up pre-iCloud local progress even if the player has not made a move.
+    // Give the initial remote fetch time to arrive before publishing an existing save.
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 8_000_000_000)
+      guard let self, !self.changedThisSession else { return }
+      self.receiveCloud()
+      guard self.restoredGame == nil, let stamp = self.record.updatedAt, stamp > 0,
+            let data = try? JSONEncoder().encode(self.record) else { return }
+      if let remote = self.cloud.data(forKey: self.cloudKey),
+         let saved = try? JSONDecoder().decode(Record.self, from: remote),
+         (saved.updatedAt ?? 0) >= stamp { return }
+      self.publish(data)
+    }
+  }
+
+  func receiveCloud() {
+    guard let data = cloud.data(forKey: cloudKey),
+          let remote = try? JSONDecoder().decode(Record.self, from: data),
+          let stamp = remote.updatedAt, stamp > 0,
+          remote.free >= 0, remote.paid >= 0, remote.packs.count == 3,
+          remote.game != nil else { return }
+    let localStamp = record.updatedAt ?? 0
+    guard stamp > localStamp, !changedThisSession else { return }
+    do {
+      try data.write(to: url, options: .atomic)
+      record = remote
+      restoredGame = remote.game
+    } catch { NSLog("DominoWords: could not restore iCloud save") }
+  }
+
+  private func publish(_ data: Data) {
+    // The whole snapshot, including the hint ledger, is a single atomic KVS value.
+    guard data.count <= 900_000 else {
+      NSLog("DominoWords: save exceeds iCloud key-value backup budget; local save retained")
+      return
+    }
+    cloud.set(data, forKey: cloudKey)
+  }
+
+  func save(game: String, bootstrap: Bool) throws {
     guard record.game != game else { return }
     var next = record
     next.game = game
-    try persist(next)
+    if bootstrap {
+      guard (record.updatedAt ?? 0) == 0, restoredGame == nil else { return }
+      next.updatedAt = 0
+      try JSONEncoder().encode(next).write(to: url, options: .atomic)
+      record = next
+    } else {
+      try persist(next)
+    }
   }
 
   func spend(_ amount: Int, game: String) throws {
@@ -72,8 +135,14 @@ final class HintLedger {
   }
 
   private func persist(_ next: Record) throws {
-    try JSONEncoder().encode(next).write(to: url, options: .atomic)
-    record = next
+    var snapshot = next
+    snapshot.updatedAt = max(Date().timeIntervalSince1970, (record.updatedAt ?? 0) + 0.001)
+    let data = try JSONEncoder().encode(snapshot)
+    try data.write(to: url, options: .atomic)
+    record = snapshot
+    changedThisSession = true
+    restoredGame = nil
+    publish(data)
   }
 }
 
@@ -109,7 +178,19 @@ final class DominoWordsStore: RCTEventEmitter {
     )
     let created = try HintLedger(folder: folder.appendingPathComponent("DominoWords", isDirectory: true))
     ledger = created
+    NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged(_:)),
+      name: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+      object: NSUbiquitousKeyValueStore.default)
+    created.syncCloud()
     return created
+  }
+
+  @objc private func cloudChanged(_ notification: Notification) {
+    Task { @MainActor in
+      guard let ledger else { return }
+      ledger.receiveCloud()
+      if hasListeners { sendEvent(withName: "DominoWordsBalance", body: ledger.balance) }
+    }
   }
 
   @MainActor
@@ -175,8 +256,10 @@ final class DominoWordsStore: RCTEventEmitter {
   @objc(refresh:rejecter:)
   func refresh(_ resolve: @escaping RCTPromiseResolveBlock, rejecter reject: @escaping RCTPromiseRejectBlock) {
     run(resolve, reject) {
+      let ledger = try self.currentLedger()
+      ledger.syncCloud()
       await self.recover()
-      return try self.currentLedger().balance
+      return ledger.balance
     }
   }
 
@@ -222,10 +305,10 @@ final class DominoWordsStore: RCTEventEmitter {
     }
   }
 
-  @objc(save:resolver:rejecter:)
-  func save(_ game: String, resolver resolve: @escaping RCTPromiseResolveBlock, rejecter reject: @escaping RCTPromiseRejectBlock) {
+  @objc(save:bootstrap:resolver:rejecter:)
+  func save(_ game: String, bootstrap: Bool, resolver resolve: @escaping RCTPromiseResolveBlock, rejecter reject: @escaping RCTPromiseRejectBlock) {
     run(resolve, reject) {
-      try self.currentLedger().save(game: game)
+      try self.currentLedger().save(game: game, bootstrap: bootstrap)
       return nil
     }
   }

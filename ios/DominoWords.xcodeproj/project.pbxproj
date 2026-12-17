@@ -272,6 +272,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = DominoWords/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = DominoWords/DominoWords.entitlements;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -306,6 +307,7 @@
 				DOMINO_WORDS_CERTIFICATE = "Apple Development";
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = DominoWords/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = DominoWords/DominoWords.entitlements;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
