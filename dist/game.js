@@ -103,11 +103,18 @@ function gridDifficulty(rows){
 // The score is an estimate of puzzle effort, not a measured playing time.
 // Vocabulary contributes real clue difficulty; geometry contributes board size;
 // orientation contributes a cost of two for a quarter turn and five for a reversal (including reversed letter order).
-const CAMPAIGN_VERSION=5;
+const CAMPAIGN_VERSION=6;
 const BLOCKED_WORDS=new Set("BEAVER BLOW BONE BUSH COME ERECT JOCKO LAID ORAL PORK RACK REAM ROOT SLIT TART BENT".split(" "));
 function answers(rows){return [...rows,...rows.map((_,c)=>rows.map(w=>w[c]).join(""))]}
 const rankedGrids=PUZZLE_BANK.grids.flatMap((rows,id)=>rows&&LEVELS.some(l=>l.size===rows.length)&&answers(rows).every(w=>!BLOCKED_WORDS.has(w))?[{id,size:rows.length,score:gridDifficulty(rows)}]:[]).sort((a,b)=>a.score-b.score||a.id-b.id);
 const gridById=new Map(rankedGrids.map(g=>[g.id,g]));
+const gridAnswers=new Map(rankedGrids.map(g=>[g.id,answers(PUZZLE_BANK.grids[g.id])]));
+const scoreBuckets=new Map();
+for(const g of rankedGrids){
+ const key=g.size+":"+g.score;
+ if(!scoreBuckets.has(key))scoreBuckets.set(key,[]);
+ scoreBuckets.get(key).push(g.id);
+}
 const targetDifficulty=slot=>100+slot;
 const movableCount=n=>Math.floor(n*n/2)-1;
 function baseDifficulty(size,score){return 96+(size*size-16)+2*score}
@@ -160,16 +167,34 @@ function calibrateSection(size,start,count){
  return dp[count].slots;
 }
 const CALIBRATION=[...calibrateSection(4,0,50),...calibrateSection(5,50,50)];
-function chooseGrid(slot,used,avoid=[]){
- const plan=CALIBRATION[slot],excluded=new Set(avoid);
- const pool=plan.ids.filter(id=>!used.has(id)),fresh=pool.filter(id=>!excluded.has(id));
- const choices=fresh.length?fresh:pool;
+// Favor fresh words over merely fresh layouts. The five-board cooldown
+// is prioritized; a softer ten-board cooldown and frequency penalty spread
+// answers across the whole campaign. A finite bank can require a fallback.
+function wordUsage(){
+ const last=new Map(),counts=new Map();
+ return {last,counts,record(id,slot){for(const w of gridAnswers.get(id)||[]){last.set(w,slot);counts.set(w,(counts.get(w)||0)+1)}}};
+}
+function repeatPenalty(gap){return gap<=5?(6-gap)*1000:gap<=10?(11-gap)*12:0}
+function diversityPenalty(id,slot,usage){
+ let penalty=0;
+ for(const w of gridAnswers.get(id)){
+  const gap=slot-(usage.last.get(w)??-100);
+  penalty+=repeatPenalty(gap)+(usage.counts.get(w)||0)*2;
+ }
+ return penalty;
+}
+function bestGrid(ids,score){
+ let best=Infinity,choices=[];
+ for(const id of ids){const n=score(id);if(n<best){best=n;choices=[id]}else if(n===best)choices.push(id);}
  return choices.length?choices[Math.floor(Math.random()*choices.length)]:null;
+}
+function chooseGrid(slot,used,avoid=[],usage=wordUsage(),pool=CALIBRATION[slot].ids){
+ const excluded=avoid instanceof Set?avoid:new Set(avoid);
+ return bestGrid(pool.filter(id=>!used.has(id)),id=>diversityPenalty(id,slot,usage)+(excluded.has(id)?1:0));
 }
 function newCampaign(previous=[],priorSolved=0,old=null){
  const boards=Array(TOTAL_BOARDS).fill(null),used=new Set(),activeBoards={};
- // Preserve in-progress puzzles when they are safe and meet the new slot's
- // vocabulary calibration. Other saved arrangements cannot fit the new bank.
+ // Preserve matching unfinished boards when migrating earlier save formats.
  if(old?.activeBoards)for(const [key,a] of Object.entries(old.activeBoards)){
   if(!a||typeof a!=="object")continue;
   const l=Number(key),i=l*BOARDS_PER_LEVEL+a.boardIndex;
@@ -177,11 +202,17 @@ function newCampaign(previous=[],priorSolved=0,old=null){
    boards[i]=a.puzzleId;used.add(a.puzzleId);activeBoards[l]=a;
   }
  }
- for(let slot=0;slot<TOTAL_BOARDS;slot++)if(boards[slot]===null){
-  const id=chooseGrid(slot,used,previous);if(id===null)throw new Error("No safe puzzle for slot "+slot);
-  boards[slot]=id;used.add(id);
+ const previousTail=!old&&priorSolved>0?previous.slice(0,TOTAL_BOARDS).slice(-10):[];
+ const usage=wordUsage();previousTail.forEach((id,i)=>usage.record(id,i-previousTail.length));
+ const avoid=new Set(previous);
+ for(let slot=0;slot<TOTAL_BOARDS;slot++){
+  if(boards[slot]===null){
+   const id=chooseGrid(slot,used,avoid,usage);if(id===null)throw new Error("No safe puzzle for slot "+slot);
+   boards[slot]=id;used.add(id);
+  }
+  usage.record(boards[slot],slot);
  }
- return {boards,progress:old?.progress??LEVELS.map(()=>0),level:old?.level??0,discarded:[],priorSolved,difficultyVersion:CAMPAIGN_VERSION,active:null,activeBoards};
+ return {boards,progress:old?.progress??LEVELS.map(()=>0),level:old?.level??0,discarded:[],priorSolved,difficultyVersion:CAMPAIGN_VERSION,active:null,activeBoards,previousTail};
 }
 function validProgress(c){
  return c&&Array.isArray(c.progress)&&c.progress.length===LEVELS.length&&c.progress.every(n=>Number.isInteger(n)&&n>=0&&n<=BOARDS_PER_LEVEL)&&Number.isInteger(c.level)&&c.level>=0&&c.level<LEVELS.length;
@@ -190,20 +221,62 @@ function calibratedGrid(slot,id){
  const g=gridById.get(id);
  return g&&g.size===CALIBRATION[slot]?.size?calibrationFor(g.size,g.score,slot):null;
 }
-function validCampaign(c){
- return validProgress(c)&&c.difficultyVersion===CAMPAIGN_VERSION&&Array.isArray(c.boards)&&c.boards.length===TOTAL_BOARDS&&new Set(c.boards).size===TOTAL_BOARDS&&c.boards.every((id,i)=>{
+function validLayout(c){
+ return validProgress(c)&&Array.isArray(c.boards)&&c.boards.length===TOTAL_BOARDS&&new Set(c.boards).size===TOTAL_BOARDS&&c.boards.every((id,i)=>{
   const g=gridById.get(id),previous=gridById.get(c.boards[i-1]);
   return calibratedGrid(i,id)&&(!previous||previous.size!==g.size||previous.score<=g.score);
  });
 }
-function replacementGrid(slot,boards,discarded){
+function validCampaign(c){return c?.difficultyVersion===CAMPAIGN_VERSION&&validLayout(c)}
+// Version 5 saved campaigns already have calibrated layouts. Keep every
+// completed slot, the currently visible board and any saved active board
+// exactly; choose only future boards from their original vocabulary bands.
+function diversifySavedCampaign(old){
+ const boards=old.boards.slice(),locked=new Set(),used=new Set(),usage=wordUsage();
+ for(let slot=0;slot<TOTAL_BOARDS;slot++){
+  const l=Math.floor(slot/BOARDS_PER_LEVEL),b=slot%BOARDS_PER_LEVEL;
+  const a=old.activeBoards?.[l]??(old.active?.level===l?old.active:null);
+  if(b<old.progress[l]||(l===old.level&&b===old.progress[l])||a?.boardIndex===b){
+   locked.add(slot);used.add(boards[slot]);
+  }
+ }
+ const avoid=new Set([...old.boards,...(old.discarded||[])]);
+ const previousTail=Array.isArray(old.previousTail)?old.previousTail.filter(id=>gridById.has(id)).slice(-10):[];
+ previousTail.forEach((id,i)=>usage.record(id,i-previousTail.length));
+ for(let slot=0;slot<TOTAL_BOARDS;slot++){
+  if(!locked.has(slot)){
+   const g=gridById.get(old.boards[slot]);
+   const id=chooseGrid(slot,used,avoid,usage,scoreBuckets.get(g.size+":"+g.score));
+   if(id===null)throw new Error("No safe replacement for slot "+slot);
+   boards[slot]=id;used.add(id);
+  }
+  usage.record(boards[slot],slot);
+ }
+ return {...old,boards,difficultyVersion:CAMPAIGN_VERSION,previousTail};
+}
+function neighborhoodPenalty(id,slot,boards,previousTail=[],discarded=[]){
+ const words=new Set(gridAnswers.get(id));let penalty=0;
+ for(let i=0;i<boards.length;i++){
+  if(i===slot)continue;
+  const overlap=(gridAnswers.get(boards[i])||[]).filter(w=>words.has(w)).length;
+  penalty+=overlap*(repeatPenalty(Math.abs(i-slot))+2);
+ }
+ for(let i=0;i<previousTail.length;i++){
+  const overlap=(gridAnswers.get(previousTail[i])||[]).filter(w=>words.has(w)).length;
+  penalty+=overlap*repeatPenalty(slot+previousTail.length-i);
+ }
+ for(const previous of discarded.slice(-5))penalty+=(gridAnswers.get(previous)||[]).filter(w=>words.has(w)).length*50;
+ return penalty;
+}
+function replacementGrid(slot,boards,discarded,previousTail=[]){
  const used=new Set(boards),prev=gridById.get(boards[slot-1]),next=gridById.get(boards[slot+1]),size=CALIBRATION[slot].size;
  const valid=rankedGrids.filter(g=>g.size===size&&!used.has(g.id)&&(!prev||prev.size!==size||g.score>=prev.score)&&(!next||next.size!==size||g.score<=next.score)&&calibratedGrid(slot,g.id));
  const fresh=valid.filter(g=>!discarded.includes(g.id)),choices=fresh.length?fresh:valid;
- return choices.length?choices[Math.floor(Math.random()*choices.length)].id:null;
+ return bestGrid(choices.map(g=>g.id),id=>neighborhoodPenalty(id,slot,boards,previousTail,[...discarded,boards[slot]]));
 }
 let campaign,bootstrapping=true;
 try{campaign=JSON.parse((nativeAvailable?nativeSession.game:localStorage.getItem(CAMPAIGN_KEY))||"null")}catch(e){}
+if(campaign?.difficultyVersion===5&&validLayout(campaign)){campaign=diversifySavedCampaign(campaign);}
 if(!validCampaign(campaign)){
  const old=validProgress(campaign)?campaign:null;
  if(old?.active&&!old.activeBoards?.[old.active.level])old.activeBoards={...old.activeBoards,[old.active.level]:old.active};
@@ -285,7 +358,7 @@ function loadLevel(i,replayIndex=campaign.activeBoards[i]?.boardIndex??0){
 }
 function newPuzzle(){
  if(!replaying&&!won){
-  const slot=level*BOARDS_PER_LEVEL+boardIndex,id=replacementGrid(slot,campaign.boards,campaign.discarded);
+  const slot=level*BOARDS_PER_LEVEL+boardIndex,id=replacementGrid(slot,campaign.boards,campaign.discarded,campaign.previousTail);
   let reshuffled=false;
   if(id!==null){
    campaign.discarded.push(campaign.boards[slot]);campaign.boards[slot]=id;
@@ -298,7 +371,11 @@ function newPuzzle(){
     return i!==slot&&b>=campaign.progress[l]&&campaign.activeBoards[l]?.puzzleId!==other&&g.size===size&&g.score===oldScore;
    });
    if(candidates.length){
-    const {other,i}=candidates[Math.floor(Math.random()*candidates.length)];
+    const chosen=bestGrid(candidates.map(x=>x.i),i=>{
+     const swapped=campaign.boards.slice();swapped[slot]=campaign.boards[i];swapped[i]=oldId;
+     return neighborhoodPenalty(swapped[slot],slot,swapped,campaign.previousTail,[oldId])+neighborhoodPenalty(oldId,i,swapped,campaign.previousTail);
+    });
+    const {other,i}=candidates.find(x=>x.i===chosen);
     campaign.boards[slot]=other;campaign.boards[i]=oldId;
    }else reshuffled=true;
   }

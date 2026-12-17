@@ -1,7 +1,7 @@
 # Domino Words
 Bare React Native iOS app (no Expo), bundle ID `com.epioneer.dominowords`.
 
-The approved offline web game is bundled into a React Native WebView to retain its precise CSS, responsive layout and gesture/animation behavior. Native Swift StoreKit 2 handles verified consumable hint purchases, transaction deduplication, and atomic saved game/hint balances. There is no level picker: progression is automatic every 10 boards, with a new randomized 100-board campaign after level 10.
+The approved offline web game is bundled into a React Native WebView to retain its precise CSS, responsive layout and gesture/animation behavior. Native Swift StoreKit 2 handles verified consumable hint purchases, transaction deduplication, and atomic saved game/hint balances. There is no level picker: progression is automatic every 10 boards, with a new randomized 100-board campaign after level 10. Board selection prioritizes a five-board word cooldown and discourages repeats within ten boards. Existing version 5 saves retain completed and current boards; only future layouts are reselected at the same difficulty. Original puzzle IDs are retained. The finite vocabulary can still require an occasional repeat.
 
 ## Build
 Run `npm ci`, `npm run check`, `npm run bundle-game`, then `cd ios && bundle exec pod install`. Open the resulting workspace in Xcode. This project targets iOS; Android is not configured.
