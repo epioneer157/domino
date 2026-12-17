@@ -1,0 +1,59 @@
+name: Domino Words TestFlight
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: domino-words-testflight
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run bundle-game
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+      - name: Install iOS dependencies
+        working-directory: ios
+        run: bundle exec pod install
+      - name: Compile simulator app
+        run: |
+          xcodebuild -workspace ios/DominoWords.xcworkspace -scheme DominoWords \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Archive and upload to TestFlight
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_PRIVATE_KEY }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          DIST_P12: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          DIST_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+          APP_PROFILE: ${{ secrets.DOMINOWORDS_APPSTORE_PROFILE_BASE64 }}
+        run: bash scripts/upload-testflight.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Assign the processed build to internal testers
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_PRIVATE_KEY }}
+          BUILD: ${{ github.run_number }}
+          INTERNAL_GROUP: ${{ vars.TESTFLIGHT_INTERNAL_GROUP || 'Domino Words Internal' }}
+        run: |
+          python -m pip install 'cryptography>=44,<48'
+          python scripts/distribute.py
