@@ -16,6 +16,9 @@ cleanup() {
 trap cleanup EXIT
 printf '%s\n' "$KEY_P8" > "$key"
 auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+# Reserve a monotonic range above previously uploaded manual build numbers.
+# The attempt suffix also distinguishes reruns that reach App Store Connect.
+build_number=$((1000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
 archive="$RUNNER_TEMP/DominoWords.xcarchive"
 options="$signing/export.plist"
 plutil -create xml1 "$options"
@@ -50,7 +53,7 @@ fi
 
 xcodebuild -workspace ios/DominoWords.xcworkspace -scheme DominoWords \
   -configuration Release -destination 'generic/platform=iOS' -archivePath "$archive" \
-  DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+  DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$build_number" \
   "${archive_signing[@]}" "${auth[@]}" archive
 xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$options" \
   -exportPath "$RUNNER_TEMP/domino-words-export" "${auth[@]}"

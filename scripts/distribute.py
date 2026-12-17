@@ -92,4 +92,6 @@ def deliver(number):
 
 
 if __name__ == '__main__':
-    deliver(os.environ['BUILD'])
+    number = int(os.environ['BUILD'])
+    attempt = int(os.environ.get('GITHUB_RUN_ATTEMPT', '1'))
+    deliver(str(1000 + number * 10 + attempt))
