@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
   AppState, NativeEventEmitter, NativeModules, StatusBar, StyleSheet,
-  Text, SafeAreaView,
+  Text, View,
 } from 'react-native';
 import WebView, {type WebViewMessageEvent} from 'react-native-webview';
 
@@ -95,7 +95,7 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <View style={styles.screen}>
       <StatusBar hidden />
       {session ? (
         <WebView<object>
@@ -122,18 +122,20 @@ export default function App() {
           contentInsetAdjustmentBehavior="never"
           automaticallyAdjustContentInsets={false}
           allowsInlineMediaPlayback
-          style={styles.screen}
+          style={styles.gameWebView}
+          containerStyle={styles.gameWebView}
         />
       ) : (
         <Text style={styles.status}>
           {error ? 'The saved game couldn’t be opened. Reopen the app to try again.' : 'Domino Words'}
         </Text>
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {flex: 1, backgroundColor: '#19162d', justifyContent: 'center'},
+  gameWebView: {flex: 1, backgroundColor: '#19162d'},
   status: {color: '#fff9e3', textAlign: 'center', fontWeight: 'bold'},
 });

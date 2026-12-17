@@ -150,6 +150,12 @@ header{border-bottom:2px solid #cc81ad;box-shadow:0 7px 20px -16px #cc81ad;paddi
 .domino[data-tile="16"]{--c:#d4b5e5;--shade:#9874ac}
 .domino[data-tile="17"]{--c:#c0ad9c;--shade:#8c7664}
 @media(max-width:720px){.boardarea[data-size="5"],.boardarea[data-size="6"]{max-width:340px}.racktiles[data-size="5"],.racktiles[data-size="6"]{gap:5px}.boardarea[data-size="6"] .domino .letter{font-size:clamp(18px,5.5vw,27px)}}
+
+/* Edge-to-edge viewport: artwork fills device safe areas; controls stay inside them. */
+body{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+.dialogback:not(.sheetback){padding: max(20px,env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) max(20px,env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px))}
+.dialogback:not(.sheetback) .dialog{max-height:calc(100dvh - max(20px,env(safe-area-inset-top,0px)) - max(20px,env(safe-area-inset-bottom,0px)));overflow:auto}
+.shop-sheet{max-height:calc(100dvh - max(20px,env(safe-area-inset-top,0px)))}
 </style>
 </head><body>
 <header><div class="brand"><div class="logo" aria-hidden="true"><span>D</span><span>W</span></div><h1>Domino Words</h1></div><div class="head-actions"><button class="iconbtn" id="help" aria-label="How to play">?</button><button class="iconbtn" id="reset" aria-label="New puzzle" title="New puzzle">↺</button></div></header>

@@ -15,3 +15,14 @@ test('native hint store uses StoreKit and three pack counts',()=>{
  assert.match(s,/case let .verified\(transaction\)/);assert.match(s,/await transaction.finish\(\)/);
  assert.match(game,/nativeCall\("purchase"/);assert.match(game,/nativeCall\("spend"/);
 });
+
+test('native game fills the viewport while web controls respect safe areas',()=>{
+ const app=fs.readFileSync('App.tsx','utf8');
+ assert.doesNotMatch(app,/SafeAreaView/);
+ assert.match(app,/<View style=\{styles\.screen\}>/);
+ assert.match(app,/contentInsetAdjustmentBehavior="never"/);
+ assert.match(app,/containerStyle=\{styles\.gameWebView\}/);
+ assert.match(html,/viewport-fit=cover/);
+ for(const edge of ['top','bottom','left','right'])assert.ok(html.includes('padding-'+edge+':env(safe-area-inset-'+edge+',0px)'));
+ assert.match(html,/\.dialogback:not\(\.sheetback\).*safe-area-inset-top/);
+});
